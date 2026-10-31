@@ -11,6 +11,7 @@ OP(オペレーター)どうしだけで会話できるチャットと、OP か�
 # Requirements
 - Paper 1.21.11
 - Java 21
+- LuckPerms(必須。無いと OPChat は読み込まれません)
 
 # Installation method
 Please place the .jar file in the Paper plugins folder.
@@ -30,6 +31,8 @@ Please place the .jar file in the Paper plugins folder.
   - OFF の設定は、ログアウトやサーバーの再起動をしても残ります
   - OFF にしてから初めてログインしたときに、本人にだけ「OPチャットがOFFです」と 1 回だけ表示します(OP でない間は表示しません)。その後は再ログインしても表示しません(ON に戻して再び OFF にすると、次のログインでまた 1 回表示します)
   - `/url` のメッセージは OFF でも届きます
+  - 接続者の国表示(EssentialsX の `essentials.geoip.show`)も一緒に切り替えます。OFF にすると本人の権限で `lp user <自分の名前> permission set essentials.geoip.show false` を、ON に戻すと `... true` を実行します
+    - 本人が LuckPerms の権限 `luckperms.user.permission.set` を持っていない場合などは、国表示を切り替えられなかった旨を赤字で表示します(OP チャットの ON / OFF は切り替わります)
 
 # Data
 `plugins/OPChat/config.yml` に以下を保存します。

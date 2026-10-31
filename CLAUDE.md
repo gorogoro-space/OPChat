@@ -24,6 +24,7 @@ OP(オペレーター)だけが読めるチャット `/o` と、OP が全員に�
 ## 環境
 
 - Paper 1.21.11(`io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT`、`compileOnly`)/ `plugin.yml` の `api-version: '1.21.11'`(1.21.11 未満のサーバーでは読み込まれない)
+- LuckPerms 必須(`plugin.yml` の `depend: [LuckPerms]`)。LuckPerms の API は使わず、コマンドを実行するだけなのでビルドの依存には入れていない
 - **Java 21 必須。** `build.gradle.kts` の toolchain で JDK 21 を使い、Java 21 の class ファイルを出力する。勝手に変えない
 - ビルド: Gradle(Kotlin DSL、wrapper 9.7.1)。`gradlew.bat clean build`(Windows)。**JDK 21 で実行する**(`JAVA_HOME` を `C:\Program Files\Java\jdk-21` にする。既定の `java` は JDK 27)。「ビルドして」と言われたら常にクリーンビルドする。成果物は `build/libs/OPChat-<version>.jar`
   - IntelliJ の「アーティファクトのビルド」はクラスファイルが入らないことがある。必ず Gradle でビルドする
@@ -58,6 +59,7 @@ OP(オペレーター)だけが読めるチャット `/o` と、OP が全員に�
   - OFF にすると `off-players` に追加。ON に戻すと `off-players` と `notified-players` の両方から消す
   - ログイン時(`PlayerJoinEvent`)、OP で、OFF で、`notified-players` に入っていない本人にだけ「OPチャットがOFFです」を 1 回表示し、`notified-players` に追加する(以降は再ログインしても出さない。ON → OFF にし直すとまた 1 回出る)。OP を外された人には出さず、印も付けない(OFF の設定は残るので、OP に戻ったときに 1 回出る)
   - `/url` は OFF でも届く
+  - 接続者の国表示も切り替える。OFF にすると本人の権限で(`performCommand`)`lp user <本人の名前> permission set essentials.geoip.show false` を、ON に戻すと `... true` を実行する。LuckPerms はコマンドを非同期で処理し失敗が返らないため、実行前に本人が `luckperms.user.permission.set` を持っているか確認する。持っていない・コマンドが見つからない場合は実行せず、本人に赤字で「LuckPerms で権限を変更できなかったため、接続者の国表示を OFF(ON)にできませんでした。」を出す(OP チャットの ON / OFF は切り替える)
 - **`/url <message>`**: OP が実行すると、オンラインの全員に `<送信者名>: <メッセージ>` を送る(`:` は緑)。OP 以外が実行しても何も起きない
 - 共通: `/o`・`/url` は引数がなければ何もしない(usage も出さない。`onCommand` は常に true を返す)。権限ノードは使わず、`isOp()` で判定している(plugin.yml に permission の定義はない)
 - 例外は `logStackTrace` でスタックトレースを警告ログに出す
@@ -71,5 +73,5 @@ OP(オペレーター)だけが読めるチャット `/o` と、OP が全員に�
 ## ファイル構成
 
 - `src/main/java/space/gorogoro/opchat/OPChat.java` — メインクラス。コマンド処理、ログイン時の案内、config.yml の保存をすべて持つ
-- `src/main/resources/plugin.yml` — プラグイン定義、コマンド定義(`o`、`url`、`opchatoff`)
+- `src/main/resources/plugin.yml` — プラグイン定義、コマンド定義(`o`、`url`、`opchatoff`)、`depend: [LuckPerms]`
 - `build.gradle.kts` / `settings.gradle.kts` / `gradle.properties` — Gradle の設定(バージョンは `gradle.properties`)

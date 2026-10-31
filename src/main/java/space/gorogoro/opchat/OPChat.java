@@ -175,17 +175,32 @@ public class OPChat extends JavaPlugin implements Listener {
       sender.sendMessage("このコマンドはプレイヤーのみ実行できます。");
       return;
     }
-    UUID uuid = ((Player) sender).getUniqueId();
+    Player player = (Player) sender;
+    UUID uuid = player.getUniqueId();
     if(offPlayers.remove(uuid)) {
       notifiedPlayers.remove(uuid);
       sender.sendMessage(ChatColor.AQUA + "OPチャットを ON にしました。");
+      setGeoipShow(player, true);
     } else {
       offPlayers.add(uuid);
       sender.sendMessage(ChatColor.AQUA + "OPチャットを OFF にしました。" + ChatColor.GRAY + "(もう一度 /opchatoff で ON に戻せます)");
+      setGeoipShow(player, false);
     }
     saveUuidSet("off-players", offPlayers);
     saveUuidSet("notified-players", notifiedPlayers);
     requestSaveConfig();
+  }
+
+  /**
+   * 接続者の国表示(essentials.geoip.show)を、本人の権限で LuckPerms のコマンドを実行して切り替える
+   * LuckPerms はコマンドを非同期で処理するため、権限不足は実行前に確認する
+   */
+  private void setGeoipShow(Player player, boolean show) {
+    boolean done = player.hasPermission("luckperms.user.permission.set")
+      && player.performCommand("lp user " + player.getName() + " permission set essentials.geoip.show " + show);
+    if(!done) {
+      player.sendMessage(ChatColor.RED + "LuckPerms で権限を変更できなかったため、接続者の国表示を " + (show ? "ON" : "OFF") + " にできませんでした。");
+    }
   }
 
   /**

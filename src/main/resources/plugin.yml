@@ -5,6 +5,7 @@ description: OPChat
 author: kubotan
 website: https://www.gorogoro.space/
 main: space.gorogoro.opchat.OPChat
+depend: [LuckPerms]
 
 commands:
   o:
