@@ -6,19 +6,19 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 
 import org.bukkit.ChatColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -34,10 +34,14 @@ import org.bukkit.plugin.java.JavaPlugin;
  */
 public class OPChat extends JavaPlugin implements Listener {
 
-  // /opchatoff で OP チャットを OFF にしている人
-  private final Set<UUID> offPlayers = new HashSet<>();
-  // OFF の間に、ログイン時の案内を表示済みの人(ON に戻すと消す)
-  private final Set<UUID> notifiedPlayers = new HashSet<>();
+  // config.yml の opon-expire-days が無いときの日数
+  private static final int DEFAULT_EXPIRE_DAYS = 31;
+  private static final long DAY_MILLIS = 24L * 60 * 60 * 1000;
+
+  // /opoff で OP を外した人と、外した日時(ミリ秒)
+  private final Map<UUID, Long> opoffPlayers = new HashMap<>();
+  // /opon で戻せる期間(ミリ秒)。起動時に config.yml から読む
+  private long expireMillis;
 
   // config.yml の書き込み専用スレッド
   private final ExecutorService saveExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "OPChat-Save"));
@@ -50,8 +54,7 @@ public class OPChat extends JavaPlugin implements Listener {
   @Override
   public void onEnable() {
     try {
-      loadUuidSet("off-players", offPlayers);
-      loadUuidSet("notified-players", notifiedPlayers);
+      loadConfig();
       getServer().getPluginManager().registerEvents(this, this);
       getLogger().info("The Plugin Has Been Enabled!");
     } catch (Exception e) {
@@ -65,12 +68,18 @@ public class OPChat extends JavaPlugin implements Listener {
   public boolean onCommand( CommandSender sender, Command command, String label, String[] args) {
     // Return true:Success false:Show the usage set in plugin.yml
     try{
+      // /opon は OP を外した本人が使うため、OP の判定より先に処理する
+      if(command.getName().equals("opon")) {
+        opOn(sender);
+        return true;
+      }
+
       if(!sender.isOp()) {
         return true;
       }
 
-      if(command.getName().equals("opchatoff")) {
-        toggleOpChat(sender);
+      if(command.getName().equals("opoff")) {
+        opOff(sender);
         return true;
       }
 
@@ -79,18 +88,8 @@ public class OPChat extends JavaPlugin implements Listener {
       }
 
       if(command.getName().equals("o")) {
-        // OFF の間は送信できない
-        if(sender instanceof Player && offPlayers.contains(((Player) sender).getUniqueId())) {
-          sender.sendMessage(ChatColor.RED + "OPチャットがOFFのため送信できません。/opchatoff で ON に戻せます。");
-          return true;
-        }
-
         for(Player p: getServer().getOnlinePlayers()) {
           if(!p.isOp()) {
-            continue;
-          }
-
-          if(offPlayers.contains(p.getUniqueId())) {
             continue;
           }
 
@@ -147,81 +146,142 @@ public class OPChat extends JavaPlugin implements Listener {
   }
 
   /**
-   * OFF の OP が OFF にしてから初めてログインしたときに、1 回だけ案内する
+   * /opoff で OP を外している人に、ログインのたびに OFF であることと残り日数を知らせる
    */
   @EventHandler
   public void onPlayerJoin(PlayerJoinEvent event) {
     try {
       Player player = event.getPlayer();
       UUID uuid = player.getUniqueId();
-      // OP でない間は案内しない(OFF の設定は残すので、OP に戻ったときに 1 回案内する)
-      if(!player.isOp() || !offPlayers.contains(uuid) || notifiedPlayers.contains(uuid)) {
+      Long offTime = opoffPlayers.get(uuid);
+      if(offTime == null) {
         return;
       }
-      player.sendMessage(ChatColor.YELLOW + "OPチャットがOFFです。" + ChatColor.GRAY + "(/opchatoff で ON に戻せます)");
-      notifiedPlayers.add(uuid);
-      saveUuidSet("notified-players", notifiedPlayers);
-      requestSaveConfig();
+      // 管理者などがすでに OP に戻している場合は、何も出さずに記録を消す
+      if(player.isOp()) {
+        removeOpoffPlayer(uuid);
+        return;
+      }
+      long remainMillis = offTime + expireMillis - System.currentTimeMillis();
+      if(remainMillis <= 0) {
+        removeOpoffPlayer(uuid);
+        player.sendMessage(ChatColor.RED + "期限が切れたため /opon で OP に戻せません。管理者に依頼してください。");
+        getLogger().info(player.getName() + " の /opon の期限が切れたため、記録を消しました。");
+        return;
+      }
+      long remainDays = remainMillis / DAY_MILLIS;
+      String remainText = remainDays >= 1 ? "残り " + remainDays + " 日" : "残り1日未満";
+      player.sendMessage(ChatColor.YELLOW + "OP権限がOFFです。" + ChatColor.GRAY + "(/opon で戻せます。" + remainText + ")");
     } catch (Exception e) {
       logStackTrace(e);
     }
   }
 
   /**
-   * /opchatoff で OP チャットの ON / OFF を切り替える
+   * /opoff で自分の OP を外し、/opon で戻せるように記録する
    */
-  private void toggleOpChat(CommandSender sender) {
+  private void opOff(CommandSender sender) {
     if(!(sender instanceof Player)) {
       sender.sendMessage("このコマンドはプレイヤーのみ実行できます。");
       return;
     }
     Player player = (Player) sender;
-    UUID uuid = player.getUniqueId();
-    if(offPlayers.remove(uuid)) {
-      notifiedPlayers.remove(uuid);
-      sender.sendMessage(ChatColor.AQUA + "OPチャットを ON にしました。");
-      setGeoipShow(player, true);
-    } else {
-      offPlayers.add(uuid);
-      sender.sendMessage(ChatColor.AQUA + "OPチャットを OFF にしました。" + ChatColor.GRAY + "(もう一度 /opchatoff で ON に戻せます)");
-      setGeoipShow(player, false);
+    opoffPlayers.put(player.getUniqueId(), System.currentTimeMillis());
+    saveOpoffPlayers();
+    requestSaveConfig();
+    player.setOp(false);
+    player.sendMessage(ChatColor.AQUA + "OP権限を OFF にしました。" + ChatColor.GRAY + "(/opon で戻せます。期限は " + (expireMillis / DAY_MILLIS) + " 日)");
+    getLogger().info(player.getName() + " が /opoff で OP 権限を外しました。");
+  }
+
+  /**
+   * /opoff で OP を外した本人だけ、期限内なら OP に戻す
+   * 記録の無い人が実行しても何も起きない
+   */
+  private void opOn(CommandSender sender) {
+    if(!(sender instanceof Player)) {
+      return;
     }
-    saveUuidSet("off-players", offPlayers);
-    saveUuidSet("notified-players", notifiedPlayers);
+    Player player = (Player) sender;
+    UUID uuid = player.getUniqueId();
+    Long offTime = opoffPlayers.get(uuid);
+    if(offTime == null) {
+      return;
+    }
+    removeOpoffPlayer(uuid);
+    if(System.currentTimeMillis() >= offTime + expireMillis) {
+      player.sendMessage(ChatColor.RED + "期限が切れたため /opon で OP に戻せません。管理者に依頼してください。");
+      getLogger().info(player.getName() + " の /opon の期限が切れたため、記録を消しました。");
+      return;
+    }
+    player.setOp(true);
+    player.sendMessage(ChatColor.AQUA + "OP権限を ON にしました。");
+    getLogger().info(player.getName() + " が /opon で OP 権限を戻しました。");
+  }
+
+  /**
+   * 起動時に config.yml を読み込む
+   * config.yml が無ければ jar 内の config.yml をコピーする
+   * 既存の config.yml に opon-expire-days が無ければ既定値を書き込み、以前の /opchatoff の項目は消す
+   */
+  private void loadConfig() {
+    saveDefaultConfig();
+    FileConfiguration config = getConfig();
+    boolean changed = false;
+
+    if(!config.isSet("opon-expire-days")) {
+      config.set("opon-expire-days", DEFAULT_EXPIRE_DAYS);
+      changed = true;
+    }
+    int expireDays = config.getInt("opon-expire-days");
+    if(!config.isInt("opon-expire-days") || expireDays < 1) {
+      getLogger().warning("config.yml の opon-expire-days は 1 以上の整数にしてください。" + DEFAULT_EXPIRE_DAYS + " 日として扱います。");
+      expireDays = DEFAULT_EXPIRE_DAYS;
+    }
+    expireMillis = expireDays * DAY_MILLIS;
+
+    // 以前の /opchatoff で使っていた項目
+    for(String oldPath: new String[] {"off-players", "notified-players"}) {
+      if(config.isSet(oldPath)) {
+        config.set(oldPath, null);
+        changed = true;
+      }
+    }
+
+    opoffPlayers.clear();
+    ConfigurationSection section = config.getConfigurationSection("opoff-players");
+    if(section != null) {
+      for(String key: section.getKeys(false)) {
+        try {
+          opoffPlayers.put(UUID.fromString(key), section.getLong(key));
+        } catch (IllegalArgumentException ignored) {
+        }
+      }
+    }
+
+    if(changed) {
+      requestSaveConfig();
+    }
+  }
+
+  /**
+   * 記録を消して config.yml に書き込む
+   */
+  private void removeOpoffPlayer(UUID uuid) {
+    opoffPlayers.remove(uuid);
+    saveOpoffPlayers();
     requestSaveConfig();
   }
 
   /**
-   * 接続者の国表示(essentials.geoip.show)を、本人の権限で LuckPerms のコマンドを実行して切り替える
-   * LuckPerms はコマンドを非同期で処理するため、権限不足は実行前に確認する
+   * opoffPlayers を config.yml の内容(メモリ上)へ反映する
    */
-  private void setGeoipShow(Player player, boolean show) {
-    boolean done = player.hasPermission("luckperms.user.permission.set")
-      && player.performCommand("lp user " + player.getName() + " permission set essentials.geoip.show " + show);
-    if(!done) {
-      player.sendMessage(ChatColor.RED + "LuckPerms で権限を変更できなかったため、接続者の国表示を " + (show ? "ON" : "OFF") + " にできませんでした。");
-    }
-  }
-
-  /**
-   * config.yml から UUID のリストを読み込む
-   */
-  private void loadUuidSet(String path, Set<UUID> set) {
-    set.clear();
-    for(String s: getConfig().getStringList(path)) {
-      try {
-        set.add(UUID.fromString(s));
-      } catch (IllegalArgumentException ignored) {
-      }
-    }
-  }
-
-  /**
-   * UUID のリストを config.yml の内容(メモリ上)へ反映する
-   */
-  private void saveUuidSet(String path, Set<UUID> set) {
-    List<String> list = set.stream().map(UUID::toString).sorted().collect(Collectors.toList());
-    getConfig().set(path, list);
+  private void saveOpoffPlayers() {
+    FileConfiguration config = getConfig();
+    config.set("opoff-players", null);
+    opoffPlayers.entrySet().stream()
+      .sorted(Map.Entry.comparingByKey())
+      .forEach(e -> config.set("opoff-players." + e.getKey(), e.getValue()));
   }
 
   /**

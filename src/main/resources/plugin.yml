@@ -5,7 +5,6 @@ description: OPChat
 author: kubotan
 website: https://www.gorogoro.space/
 main: space.gorogoro.opchat.OPChat
-depend: [LuckPerms]
 
 commands:
   o:
@@ -14,6 +13,9 @@ commands:
   url:
     description: Post url
     usage: /<command> <message>
-  opchatoff:
-    description: OPチャットの ON / OFF を切り替えます(配信時など)
+  opoff:
+    description: 自分の OP 権限を一時的に外します(配信時など)
+    usage: /<command>
+  opon:
+    description: /opoff で外した自分の OP 権限を戻します
     usage: /<command>

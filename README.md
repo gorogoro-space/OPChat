@@ -11,7 +11,6 @@ OP(オペレーター)どうしだけで会話できるチャットと、OP か�
 # Requirements
 - Paper 1.21.11
 - Java 21
-- LuckPerms(必須。無いと OPChat は読み込まれません)
 
 # Installation method
 Please place the .jar file in the Paper plugins folder.
@@ -22,24 +21,31 @@ Please place the .jar file in the Paper plugins folder.
 ```
 /o <message>     OP 全員にだけメッセージを送ります
 /url <message>   OP が全員にメッセージ(URL など)を送ります
-/opchatoff       OP チャットの ON / OFF を切り替えます(配信時など)
+/opoff           自分の OP 権限を一時的に外します(配信時など)
+/opon            /opoff で外した自分の OP 権限を戻します
 ```
-- どのコマンドも OP だけが使えます。OP 以外が実行しても何も起きません
+- `/o`・`/url`・`/opoff` は OP だけが使えます。OP 以外が実行しても何も起きません
 - `/o` のメッセージは `[OP] 名前: メッセージ` の形で、オンラインの OP 全員に届きます
 - `/url` のメッセージは `名前: メッセージ` の形で、オンラインの全員に届きます
-- `/opchatoff` で OFF にすると、`/o` のメッセージが届かなくなり、自分も `/o` で送れなくなります。もう一度実行すると ON に戻ります
-  - OFF の設定は、ログアウトやサーバーの再起動をしても残ります
-  - OFF にしてから初めてログインしたときに、本人にだけ「OPチャットがOFFです」と 1 回だけ表示します(OP でない間は表示しません)。その後は再ログインしても表示しません(ON に戻して再び OFF にすると、次のログインでまた 1 回表示します)
-  - `/url` のメッセージは OFF でも届きます
-  - 接続者の国表示(EssentialsX の `essentials.geoip.show`)も一緒に切り替えます。OFF にすると本人の権限で `lp user <自分の名前> permission set essentials.geoip.show false` を、ON に戻すと `... true` を実行します
-    - 本人が LuckPerms の権限 `luckperms.user.permission.set` を持っていない場合などは、国表示を切り替えられなかった旨を赤字で表示します(OP チャットの ON / OFF は切り替わります)
+- `/opoff` を実行すると、自分の OP 権限が外れます。配信が終わったら `/opon` で自分で OP に戻せます
+  - `/opon` を使えるのは、`/opoff` で自分の OP を外した人だけです。ほかの人が実行しても何も起きません
+  - OP を外している間は、ログインのたびに「OP権限がOFFです。(/opon で戻せます。残り N 日)」と表示します
+  - `/opon` で戻せるのは、OP を外してから `opon-expire-days` 日(既定は 31 日)の間だけです。期限が切れると OP に戻せなくなるので、管理者に OP に戻してもらってください
+  - 戻したときの OP レベルは、server.properties の `op-permission-level` になります
+  - 誰が OP を外したか・戻したかは、サーバーのログに出ます
+
+# Configuration
+`plugins/OPChat/config.yml`(初回の起動時に作られます。変更したらサーバーを再起動してください)。1 以上の整数でない場合は、警告をログに出して 31 日として扱います
+```yaml
+# /opoff で OP を外してから、/opon で戻せる日数(1 以上の整数)
+# 変更したらサーバーを再起動してください
+opon-expire-days: 31
+```
 
 # Data
-`plugins/OPChat/config.yml` に以下を保存します。
-- `off-players` — OP チャットを OFF にしているプレイヤーの UUID
-- `notified-players` — OFF の案内をログイン時に表示済みのプレイヤーの UUID
+`plugins/OPChat/config.yml` の `opoff-players` に、`/opoff` で OP を外したプレイヤーの UUID と、外した日時を保存します。書き込みは専用スレッドで行います。
 
-書き込みは専用スレッドで、切り替えたとき・案内を表示したときに行います。
+以前のバージョンの `/opchatoff` で使っていた `off-players` / `notified-players` は、起動時に自動で消します。
 
 # Disclaimer
 Do not assume any responsibility by use. Please use it at your own risk.
